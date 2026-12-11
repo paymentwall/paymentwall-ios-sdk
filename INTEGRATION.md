@@ -1,7 +1,7 @@
 # Integration guide
 
-Everything a payment needs, in the order you will write it. Start at
-[README.md](README.md) if you have not added the package yet.
+This guide walks through a complete integration, in the order you write it. To add the package
+first, see [Add the SDK](README.md#add-the-sdk).
 
 ## Contents
 
@@ -55,7 +55,7 @@ final class Checkout: NSObject, PWCoreSDKDelegate {
 
 ## Handling the response
 
-Every payment ends in exactly one of these.
+Every payment ends with exactly one of these codes.
 
 ```swift
 import PWCoreSDK
@@ -80,7 +80,7 @@ extension Checkout {
 
         case .unknown:
             // Neither success nor failure: the SDK lost the page mid-payment, so the
-            // charge may or may not have been authorised. Reconcile server-side.
+            // charge may or may not have been authorized. Reconcile server-side.
             // Do not treat it as a failure — refusing to ship on this alone risks
             // refusing a payment that succeeded.
             break
@@ -146,10 +146,10 @@ extension Checkout {
 }
 ```
 
-`extraParams` may be a dictionary or one of `PWWidgetDigitalGoodsFlexible`,
-`PWWidgetDigitalGoodsDefaut`, `PWWidgetVirtualCurrency`, `PWWidgetCart`. Values that also exist on
-`PWPaymentObject` — price, currency, user id, item name — are taken from the payment object and
-ignored here.
+`extraParams` can be a dictionary or one of `PWWidgetDigitalGoodsFlexible`,
+`PWWidgetDigitalGoodsDefaut`, `PWWidgetVirtualCurrency` or `PWWidgetCart`. If you set a value here
+that `PWPaymentObject` also has (price, currency, user id, item name), the SDK uses the payment
+object's value and ignores this one.
 
 ### Prepaid
 
@@ -174,27 +174,26 @@ extension Checkout {
 
 ## Where the widget code comes from
 
-`params.widget` is **optional**, and it is worth understanding before you decide whether to set it.
+`params.widget` is optional.
 
-A **widget** is a named set of payment methods, configured in the
-[Paymentwall merchant area](https://api.paymentwall.com/): open your project, then **Widgets**. Each
-one has a short code such as `pw_1`. The code decides which methods the hosted checkout offers, and
-to whom.
+A widget is a named set of payment methods that you configure in the
+[Paymentwall merchant area](https://api.paymentwall.com/) (open your project, then **Widgets**).
+Each widget has a short code such as `pw_1`, and that code decides which methods the hosted
+checkout offers, and to whom.
 
 | | What happens |
 |---|---|
-| **Omit it** | Paymentwall offers whatever your project is configured to offer. This is the right choice for most integrations: the method list becomes something you change in the merchant area, with no app release |
-| **Set it** | The checkout offers exactly that widget. Use it when one app pays through more than one widget — a different method mix per storefront, per country, or per price point |
+| Leave it out | Paymentwall offers whatever your project is set up to offer. Most integrations should do this, because you can then change the method list in the merchant area without releasing a new app version |
+| Set it | The checkout offers exactly that widget. Use this when one app pays through several widgets, for example a different set of methods per storefront, country or price point |
 
-**A widget code belongs to exactly one project.** It is not a global identifier: the code and the
-project key it was created under travel together, and swapping one without the other cannot work. If
-you move a payment to a different project, change both.
+Each widget code belongs to one project and only works with the project key it was created under.
+If you move a payment to a different project, change both.
 
 ## Two projects in one app
 
-One app can pay against more than one Paymentwall project — cards on one, local payments on another.
-Set the key on the **option** rather than globally, and it wins over
-`setGlobalProjectKey` for that option alone:
+One app can take payments through more than one Paymentwall project, for example cards on one and
+local payments on another. Set the key on the option itself, and it overrides `setGlobalProjectKey` for
+that option only:
 
 ```swift
 import PWCoreSDK
@@ -224,30 +223,31 @@ extension Checkout {
 }
 ```
 
-Anything you do not override still comes from the global keys, so an app with one project needs none
-of this.
+Anything you don't override still comes from the global keys. If your app uses a single project,
+you can skip this section.
 
-### The card option takes a public key, and only a public key
+### The card option only takes a public key
 
-Your Brick project in the merchant area shows **two** keys, a public one and a private one. Only the
-**public** key belongs in the app.
+Your Brick project in the merchant area shows two keys: a public one and a private one. Only the
+public key goes in the app.
 
-The private key creates the charge, and that happens **on your server** — see
-[Handling the response](#handling-the-response), where the SDK hands you a token to send there. The
-SDK has no charge call in it at all; the only key it puts on the wire for a card is the public one,
-when it exchanges the card details for that token.
+The private key creates the charge, and that happens on your server. The SDK gives you a token to
+send there (see [Handling the response](#handling-the-response)). The SDK itself never creates a
+charge. For cards, the only key it sends over the network is the public one, when it swaps the card
+details for that token.
 
-> **Never ship the private key in your app.** Anything compiled into an app can be read out of it,
-> and that key can charge money.
+> [!WARNING]
+> Never ship the private key in your app. Anyone can read what's compiled into an app, and that
+> key can charge money.
 
-Local payments are the other way round: the widget's request is **signed on the device**, so
-`overrideSecretKey` above is that project's secret. If you would rather not put it in the app at all,
-sign on your server instead — see [Signing on your server](#signing-on-your-server).
+Local payments work the other way round. The SDK signs the widget's request on the device, so
+`overrideSecretKey` above is that project's secret key. If you'd rather keep it out of the app
+entirely, sign on your server instead (see [Signing on your server](#signing-on-your-server)).
 
 ## Returning from another app
 
-Some payment methods hand off to a bank or wallet app. Wire **both** hooks — an integration with only
-the first has a return path that can never fire.
+Some payment methods hand the payer off to a bank or wallet app. Wire up both hooks below. If you
+only add the first one, a return that arrives as a universal link never reaches the SDK.
 
 ```swift
 import PWCoreSDK
@@ -269,11 +269,11 @@ final class PWAppDelegateHooks {
 
 ## Signing on your server
 
-Some methods sign their requests, and **your secret key must never be in your app** — anything
-shipped in a bundle can be extracted from it.
+Some methods need a signed request. Keep your secret key out of your app, because anyone can
+extract files from an app bundle.
 
-So the SDK does not ask you for one. It calls back with `.signatureRequiring` and the string to
-sign, you sign it on your server, and hand the signature back.
+If you haven't given the SDK a secret key, it calls back with `.signatureRequiring` and the string
+to sign. Sign it on your server and pass the signature back:
 
 ```swift
 import PWCoreSDK
@@ -296,13 +296,12 @@ extension Checkout {
 
 ## Everything you can set
 
-Every one of these is called on `PWCoreSDK.sharedInstance()`. Only the project key is
-required; the rest have working defaults, so an integration that sets nothing else still
-works.
+Call all of these on `PWCoreSDK.sharedInstance()`. Only the project key is required. Everything
+else has a default.
 
 | Method | What it does | Default |
 |---|---|---|
-| `setGlobalProjectKey(_:)` | Your **public** project key. Required. | — |
+| `setGlobalProjectKey(_:)` | Your public project key. Required. | — |
 | `showPaymentVC(withParentVC:paymentObject:paymentOption:delegate:)` | Starts a payment and presents the SDK's screens. | — |
 | `setShowsSuccessScreen(_:)` | Whether the SDK draws its own "Paid" confirmation before calling you back. Set `false` when your app shows its own. | `true` |
 | `showsSuccessScreen()` | Reads back what the above was set to. | `true` |
@@ -315,14 +314,13 @@ works.
 
 ### Showing your own success screen
 
-`setShowsSuccessScreen(false)` changes **when** you are told, not **whether**.
-`paymentResponse(_:)` is still called exactly once with the same response — it simply
-arrives seconds earlier, while your app is still on screen, so show your confirmation
-from there.
+With `setShowsSuccessScreen(false)`, `paymentResponse(_:)` is still called exactly once with the
+same response. It just arrives a few seconds earlier, while your app is on screen, so show your
+confirmation from there.
 
-It does not affect the processing indicator or the failure screen. A payer who has just
-handed over card details still needs to see that something is happening, and still needs
-to be told when it did not work.
+The processing indicator and the failure screen stay as they are. Someone who has just entered
+their card details still needs to see that something is happening, and to hear about it when the
+payment fails.
 
 ```swift
 PWCoreSDK.sharedInstance().setShowsSuccessScreen(false)
